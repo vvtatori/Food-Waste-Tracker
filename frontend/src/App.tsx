@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { SyntheticEvent } from "react";
 
 type WasteEntry = {
   id: number;
@@ -19,8 +19,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [editingEntry, setEditingEntry] = useState<WasteEntry | null>(null);
 
-  // Fetch the saved rows when the page loads or refreshes.
+  // Read saved entries from the API when the page loads or refreshes.
   useEffect(() => {
     fetch(entriesUrl)
       .then(async (response) => {
@@ -28,13 +29,13 @@ export default function App() {
         const savedEntries: WasteEntry[] = await response.json();
         setEntries(savedEntries);
       })
-      .catch(() =>
-        setError("Could not load entries. Check that the API is running."),
-      )
+      .catch(() => {
+        setError("Could not load entries. Check that the API is running.");
+      })
       .finally(() => setLoading(false));
   }, []);
 
-  async function saveEntry(event: FormEvent<HTMLFormElement>) {
+  async function saveEntry(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
@@ -52,23 +53,43 @@ export default function App() {
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(entriesUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(entry),
-      });
+      // POST creates an entry. PUT updates the selected entry by ID.
+      const response = await fetch(
+        editingEntry ? `${entriesUrl}/${editingEntry.id}` : entriesUrl,
+        {
+          method: editingEntry ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(entry),
+        },
+      );
+
       if (response.status === 422) {
         setError(
           "Check that all fields are filled, the cost is positive, and the date is not in the future.",
         );
         return;
       }
+      if (response.status === 404) {
+        setError(
+          "This entry no longer exists. Refresh the list and try again.",
+        );
+        return;
+      }
       if (!response.ok) throw new Error("Could not save entry.");
 
-      // Show the saved entry, including the ID returned by PostgreSQL.
       const savedEntry: WasteEntry = await response.json();
-      setEntries((current) => [savedEntry, ...current]);
-      form.reset();
+      if (editingEntry) {
+        // Replace the edited row without adding a duplicate to the list.
+        setEntries((current) =>
+          current.map((item) =>
+            item.id === savedEntry.id ? savedEntry : item,
+          ),
+        );
+        setEditingEntry(null);
+      } else {
+        setEntries((current) => [savedEntry, ...current]);
+        form.reset();
+      }
     } catch {
       setError(
         "Could not save the entry. Check that the API is running and try again.",
@@ -78,45 +99,121 @@ export default function App() {
     }
   }
 
+  async function removeEntry(entry: WasteEntry) {
+    if (!window.confirm(`Delete ${entry.food_name}?`)) return;
+
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`${entriesUrl}/${entry.id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Could not delete entry.");
+
+      // Remove the row from the screen only after the API confirms deletion.
+      setEntries((current) => current.filter((item) => item.id !== entry.id));
+      if (editingEntry?.id === entry.id) setEditingEntry(null);
+    } catch {
+      setError("Could not delete the entry. Refresh and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <main>
       <h1>Food Waste Tracker</h1>
-      <form onSubmit={saveEntry}>
+      <h2>
+        {editingEntry ? `Edit ${editingEntry.food_name}` : "Add an entry"}
+      </h2>
+      {/* Reset the form fields when switching between add and edit. */}
+      <form key={editingEntry?.id ?? "new"} onSubmit={saveEntry}>
         <p>
           <label>
-            Food name <input name="food_name" maxLength={100} required />
+            Food name{" "}
+            <input
+              name="food_name"
+              maxLength={100}
+              defaultValue={editingEntry?.food_name}
+              required
+            />
           </label>
         </p>
         <p>
           <label>
-            Category <input name="category" maxLength={50} required />
+            Category{" "}
+            <input
+              name="category"
+              maxLength={50}
+              defaultValue={editingEntry?.category}
+              required
+            />
           </label>
         </p>
         <p>
           <label>
             Quantity{" "}
-            <input name="quantity" type="number" min="1" step="1" required />
+            <input
+              name="quantity"
+              type="number"
+              min="1"
+              step="1"
+              defaultValue={editingEntry?.quantity}
+              required
+            />
           </label>
         </p>
         <p>
           <label>
             Total cost (€){" "}
-            <input name="cost" type="number" min="0.01" step="0.01" required />
+            <input
+              name="cost"
+              type="number"
+              min="0.01"
+              step="0.01"
+              defaultValue={
+                editingEntry
+                  ? (editingEntry.estimated_value_cents / 100).toFixed(2)
+                  : ""
+              }
+              required
+            />
           </label>
         </p>
         <p>
           <label>
-            Reason <input name="reason" maxLength={200} required />
+            Reason{" "}
+            <input
+              name="reason"
+              maxLength={200}
+              defaultValue={editingEntry?.reason}
+              required
+            />
           </label>
         </p>
         <p>
           <label>
-            Disposal date <input name="discarded_on" type="date" required />
+            Disposal date{" "}
+            <input
+              name="discarded_on"
+              type="date"
+              defaultValue={editingEntry?.discarded_on}
+              required
+            />
           </label>
         </p>
-        <button disabled={saving || loading}>
-          {saving ? "Saving…" : "Save entry"}
+        <button type="submit" disabled={saving || loading}>
+          {saving ? "Saving…" : editingEntry ? "Save changes" : "Save entry"}
         </button>
+        {editingEntry && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setEditingEntry(null)}
+          >
+            Cancel edit
+          </button>
+        )}
       </form>
 
       {error && <p role="alert">{error}</p>}
@@ -126,10 +223,28 @@ export default function App() {
       <ul>
         {entries.map((entry) => (
           <li key={entry.id}>
-            {entry.food_name} ({entry.category}) · {entry.quantity} items · €
+            {entry.food_name} ({entry.category}) · {entry.quantity}{" "}
+            {entry.quantity === 1 ? "item" : "items"} · €
             {(entry.estimated_value_cents / 100).toFixed(2)}
             {" · "}
-            {entry.discarded_on} · {entry.reason}
+            {entry.discarded_on} · {entry.reason}{" "}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setError("");
+                setEditingEntry(entry);
+              }}
+            >
+              Edit
+            </button>{" "}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void removeEntry(entry)}
+            >
+              Delete
+            </button>
           </li>
         ))}
       </ul>

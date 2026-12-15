@@ -8,7 +8,7 @@ app = FastAPI(title="Food Waste Tracker API")
 app.add_middleware(
     CORSMiddleware, #CORS tells the browser that the React page on port 5173 is allowed to call the API on port 8000.
     allow_origins=["http://127.0.0.1:5173"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
