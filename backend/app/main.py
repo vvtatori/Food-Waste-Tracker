@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .entries import router as entriesRouter
+from .analytics import router as analyticsRouter
 
 app = FastAPI(title="Food Waste Tracker API")
 # Allow the local React screen to call this API from a different port.
@@ -14,6 +15,7 @@ app.add_middleware(
 
 # Register the routes defined in entries.py
 app.include_router(entriesRouter)
+app.include_router(analyticsRouter)
 
 @app.get("/health")
 def health():

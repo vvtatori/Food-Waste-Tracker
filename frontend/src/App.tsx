@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SyntheticEvent } from "react";
+import Dashboard from "./Dashboard";
 
 type WasteEntry = {
   id: number;
@@ -20,6 +21,7 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editingEntry, setEditingEntry] = useState<WasteEntry | null>(null);
+  const [dashboardVersion, setDashboardVersion] = useState(0);
 
   // Read saved entries from the API when the page loads or refreshes.
   useEffect(() => {
@@ -90,6 +92,8 @@ export default function App() {
         setEntries((current) => [savedEntry, ...current]);
         form.reset();
       }
+
+      setDashboardVersion((version) => version + 1);
     } catch {
       setError(
         "Could not save the entry. Check that the API is running and try again.",
@@ -112,6 +116,7 @@ export default function App() {
 
       // Remove the row from the screen only after the API confirms deletion.
       setEntries((current) => current.filter((item) => item.id !== entry.id));
+      setDashboardVersion((version) => version + 1);
       if (editingEntry?.id === entry.id) setEditingEntry(null);
     } catch {
       setError("Could not delete the entry. Refresh and try again.");
@@ -123,6 +128,7 @@ export default function App() {
   return (
     <main>
       <h1>Food Waste Tracker</h1>
+      <Dashboard key={dashboardVersion} apiUrl={apiUrl} />
       <h2>
         {editingEntry ? `Edit ${editingEntry.food_name}` : "Add an entry"}
       </h2>
@@ -220,7 +226,7 @@ export default function App() {
       <h2>Saved entries</h2>
       {loading && <p>Loading entries…</p>}
       {!loading && !error && entries.length === 0 && <p>No entries yet.</p>}
-      <ul>
+      <ul aria-label="Saved waste entries">
         {entries.map((entry) => (
           <li key={entry.id}>
             {entry.food_name} ({entry.category}) · {entry.quantity}{" "}

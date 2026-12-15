@@ -7,7 +7,6 @@ from .schemas import WasteEntryCreate
 # Both routes share the /entries URL.
 router = APIRouter(prefix="/entries", tags=["Waste entries"])
 
-
 @router.post("", status_code=201)
 def createEntry(entry: WasteEntryCreate):
     # Commit the insert if it succeeds, then close the connection.
@@ -34,7 +33,6 @@ def createEntry(entry: WasteEntryCreate):
                 ),
             )
             return cursor.fetchone()
-
 
 @router.get("")
 def listEntries():
@@ -75,7 +73,6 @@ def updateEntry(entryId: int, entry: WasteEntryCreate):
             if updatedEntry is None:
                 raise HTTPException(status_code=404, detail="Entry not found")
             return updatedEntry
-
 
 @router.delete("/{entryId}", status_code=204)
 def deleteEntry(entryId: int):
