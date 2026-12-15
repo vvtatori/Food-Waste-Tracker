@@ -12,3 +12,8 @@ __pycache__/
 # React / Node
 node_modules/
 dist/
+
+*.egg-info/
+backend/analytics_lib/build/
+
+test-results/
