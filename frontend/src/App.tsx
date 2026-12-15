@@ -128,10 +128,14 @@ export default function App() {
   return (
     <main>
       <h1>Food Waste Tracker</h1>
-      <Dashboard key={dashboardVersion} apiUrl={apiUrl} />
+      <div className="dashboardPanel">
+        <Dashboard key={dashboardVersion} apiUrl={apiUrl} />
+      </div>
+
       <h2>
         {editingEntry ? `Edit ${editingEntry.food_name}` : "Add an entry"}
       </h2>
+
       {/* Reset the form fields when switching between add and edit. */}
       <form key={editingEntry?.id ?? "new"} onSubmit={saveEntry}>
         <p>
@@ -223,10 +227,13 @@ export default function App() {
       </form>
 
       {error && <p role="alert">{error}</p>}
+
       <h2>Saved entries</h2>
       {loading && <p>Loading entries…</p>}
       {!loading && !error && entries.length === 0 && <p>No entries yet.</p>}
-      <ul aria-label="Saved waste entries">
+
+      <ul className="entryList" aria-label="Saved waste entries">
+        {" "}
         {entries.map((entry) => (
           <li key={entry.id}>
             {entry.food_name} ({entry.category}) · {entry.quantity}{" "}
