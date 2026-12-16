@@ -17,3 +17,9 @@ dist/
 backend/analytics_lib/build/
 
 test-results/
+
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.pem
