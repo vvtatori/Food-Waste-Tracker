@@ -1,0 +1,110 @@
+name: Deploy frontend to EC2
+
+on:
+  workflow_run:
+    workflows: ["CI checks"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: food-waste-frontend-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build, publish and verify the frontend
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    env:
+      DEPLOY_SHA: '${{ github.event.workflow_run.head_sha || github.sha }}'
+      APP_URL: '${{ vars.APP_URL }}'
+
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@v6
+        with:
+          ref: '${{ env.DEPLOY_SHA }}'
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.14.0'
+
+      - name: Install, lint and build
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          printf '%s\n' "$DEPLOY_SHA" > dist/deploy-version.txt
+          tar -C dist -czf "$RUNNER_TEMP/tracker-frontend.tar.gz" .
+
+      - name: Publish the frontend release
+        id: release
+        env:
+          GH_TOKEN: '${{ github.token }}'
+        run: |
+          set -euo pipefail
+          latest_main="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [[ "$latest_main" != "$DEPLOY_SHA" ]]; then
+            echo "A newer commit is on main. Skipping this older build."
+            exit 0
+          fi
+
+          if [[ ! "$APP_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
+            echo "::error::Set the repository Actions variable APP_URL to the deployed HTTPS origin."
+            exit 1
+          fi
+
+          tag="web-$DEPLOY_SHA"
+          archive="$RUNNER_TEMP/tracker-frontend.tar.gz"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            files="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+            if ! grep -Fxq 'tracker-frontend.tar.gz' <<<"$files"; then
+              gh release upload "$tag" "$archive" --repo "$GITHUB_REPOSITORY"
+            fi
+            gh release edit "$tag" --latest --draft=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$archive" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$DEPLOY_SHA" \
+              --title "Frontend $DEPLOY_SHA" \
+              --notes "Static frontend build from main. Uses /api on the deployed server." \
+              --latest
+          fi
+
+          echo 'published=yes' >> "$GITHUB_OUTPUT"
+          echo "Published $tag. Waiting for EC2 to pick it up."
+
+      - name: Verify the deployed commit and API health
+        if: steps.release.outputs.published == 'yes'
+        run: |
+          set -euo pipefail
+          origin="${APP_URL%/}"
+          for attempt in {1..18}; do
+            deployed="$(curl -fsS --max-time 5 "$origin/deploy-version.txt?check=$GITHUB_RUN_ID-$attempt" || true)"
+            if [[ "$deployed" == "$DEPLOY_SHA" ]]; then
+              curl -fsS --max-time 10 "$origin/" >/dev/null
+              curl -fsS --max-time 10 "$origin/api/health" | jq -e '.status == "ok"'
+              printf 'Deployed commit `%s`. HTTPS and API health passed.\n' "$DEPLOY_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The release was published, but EC2 did not confirm the new version. Check that Learner Lab is running and inspect the frontend update service."
+          exit 1
